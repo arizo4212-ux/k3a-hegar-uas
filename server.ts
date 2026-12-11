@@ -4,11 +4,10 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import dotenv from 'dotenv';
 import express, { type NextFunction, type Request, type Response } from 'express';
-import { createServer as createViteServer } from 'vite';
 
 dotenv.config();
 
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 const TOKEN_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
 
@@ -251,16 +250,13 @@ function seedDemoData() {
     `).run('default', 'PT Nusantara Sejahtera', JSON.stringify([1, 2, 3, 4, 5]), '08:00', '17:00', 15, '[]', nowIso);
   }
 
-  // 2. Demo Admins
-  const adminCount = db.prepare('SELECT COUNT(*) as cnt FROM admins').get() as { cnt: number };
-  if (adminCount.cnt === 0) {
-    const insertAdmin = db.prepare(`
-      INSERT OR IGNORE INTO admins (uid, email, password_hash, full_name, role, created_at, updated_at)
-      VALUES (?, ?, ?, ?, 'admin', ?, ?)
-    `);
-    insertAdmin.run('adm_demo_1', 'admin.hegardemo@nusahr.id', hashPassword('AdminDemo123!'), 'hegardemo', nowIso, nowIso);
-    insertAdmin.run('adm_owner_1', 'arizo4212@gmail.com', hashPassword('AdminDemo123!'), 'Arizo Administrator', nowIso, nowIso);
-  }
+  // 2. Demo Admins (always ensure demo admin exists)
+  const insertAdmin = db.prepare(`
+    INSERT OR IGNORE INTO admins (uid, email, password_hash, full_name, role, created_at, updated_at)
+    VALUES (?, ?, ?, ?, 'admin', ?, ?)
+  `);
+  insertAdmin.run('adm_demo_1', 'admin.hegardemo@nusahr.id', hashPassword('AdminDemo123!'), 'hegardemo', nowIso, nowIso);
+  insertAdmin.run('adm_owner_1', 'arizo4212@gmail.com', hashPassword('AdminDemo123!'), 'Arizo Administrator', nowIso, nowIso);
 
   // 3. Default Positions
   const posCount = db.prepare('SELECT COUNT(*) as cnt FROM positions').get() as { cnt: number };
@@ -606,21 +602,29 @@ app.get('/api/health', (_req, res) => {
   res.json({ ok: true, timestamp: new Date().toISOString() });
 });
 
-// Login endpoint
+// Login endpoint (supports email or demo username 'hegardemo')
 app.post('/api/auth/login', (req, res) => {
-  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  const rawIdentifier = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
   const password = typeof req.body?.password === 'string' ? req.body.password : '';
   const portalMode = req.body?.portalMode === 'admin' ? 'admin' : 'employee';
 
-  if (!email || !password) {
-    res.status(400).json({ error: 'Email dan password wajib diisi.' });
+  if (!rawIdentifier || !password) {
+    res.status(400).json({ error: 'Email/akun dan password wajib diisi.' });
     return;
   }
 
   if (portalMode === 'admin') {
-    const adminRow = db.prepare('SELECT * FROM admins WHERE LOWER(email) = ?').get(email) as Record<string, unknown> | undefined;
+    const adminLookup =
+      rawIdentifier === 'admin.demo@nusahr.id' || rawIdentifier === 'hegardemo'
+        ? 'admin.hegardemo@nusahr.id'
+        : rawIdentifier;
+    const adminRow = db
+      .prepare('SELECT * FROM admins WHERE LOWER(email) = ? OR LOWER(full_name) = ? LIMIT 1')
+      .get(adminLookup, rawIdentifier) as Record<string, unknown> | undefined;
     if (!adminRow) {
-      const empRow = db.prepare('SELECT uid FROM employees WHERE LOWER(email) = ?').get(email);
+      const empRow = db
+        .prepare('SELECT uid FROM employees WHERE LOWER(email) = ? OR LOWER(full_name) = ? LIMIT 1')
+        .get(rawIdentifier, rawIdentifier);
       res.status(401).json({
         error: empRow
           ? 'Akun ini terdaftar sebagai Karyawan. Silakan beralih ke tab Mobile PWA (HP).'
@@ -637,9 +641,17 @@ app.post('/api/auth/login', (req, res) => {
     return;
   }
 
-  const empRow = db.prepare('SELECT * FROM employees WHERE LOWER(email) = ?').get(email) as Record<string, unknown> | undefined;
+  const empLookup =
+    rawIdentifier === 'budi.demo@nusahr.id' || rawIdentifier === 'hegardemo'
+      ? 'hegardemo@nusahr.id'
+      : rawIdentifier;
+  const empRow = db
+    .prepare('SELECT * FROM employees WHERE LOWER(email) = ? OR LOWER(full_name) = ? OR LOWER(employee_code) = ? LIMIT 1')
+    .get(empLookup, rawIdentifier, rawIdentifier) as Record<string, unknown> | undefined;
   if (!empRow) {
-    const adminRow = db.prepare('SELECT uid FROM admins WHERE LOWER(email) = ?').get(email);
+    const adminRow = db
+      .prepare('SELECT uid FROM admins WHERE LOWER(email) = ? OR LOWER(full_name) = ? LIMIT 1')
+      .get(rawIdentifier, rawIdentifier);
     res.status(401).json({
       error: adminRow
         ? 'Akun ini adalah Administrator. Silakan beralih ke tab Backoffice (Laptop).'
@@ -1291,6 +1303,7 @@ async function startServer() {
   const isProd = process.env.NODE_ENV === 'production';
 
   if (!isProd) {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',

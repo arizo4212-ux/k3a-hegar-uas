@@ -210,14 +210,15 @@ export const LoginGateway: React.FC = () => {
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Alamat Email
+                  Email atau Nama Akun Demo
                 </label>
                 <div className="relative">
                   <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
-                    type="email"
+                    type="text"
+                    inputMode="email"
                     required
-                    autoComplete="email"
+                    autoComplete="username"
                     value={email}
                     onChange={(e) => {
                       setEmail(e.target.value);
@@ -286,8 +287,8 @@ export const LoginGateway: React.FC = () => {
                   <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
                   <span>
                     {isEmployeeMode
-                      ? 'Akun Demo Karyawan Siap Pakai'
-                      : 'Akun Demo Admin Backoffice Siap Pakai'}
+                      ? 'Akun Demo Karyawan: hegardemo'
+                      : 'Akun Demo Admin Backoffice: hegardemo'}
                   </span>
                 </p>
                 <button
@@ -301,7 +302,7 @@ export const LoginGateway: React.FC = () => {
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs font-mono bg-white border border-emerald-100 rounded-xl px-3 py-2">
                 <div>
-                  <span className="text-slate-400">Email: </span>
+                  <span className="text-slate-400">Email / Akun: </span>
                   <span className="text-slate-800 font-semibold">
                     {isEmployeeMode ? DEMO_ACCOUNTS.employee.email : DEMO_ACCOUNTS.admin.email}
                   </span>
